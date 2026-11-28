@@ -66,7 +66,9 @@ code {
     margin: 0 0 1rem 0;
     line-height: 1.45;
 }
-.table { margin: 0 0 1rem 0; }
+.tbl { margin: 0 0 1rem 0; }
+.tr { white-space: nowrap; }
+{table_css}.cell { padding: 0; background-color: #eff1f3; }
 .blockquote {
     color: #59636e;
     border-left: 4px solid #d1d9e0;
@@ -78,6 +80,33 @@ code {
 .missing { color: #d1242f; }
 img { margin: 0 0 0.5rem 0; }
 """
+
+def _table_css():
+    kinds = {
+        "td": "background-color: #ffffff;",
+        "tdalt": "background-color: #f6f8fa;",
+        "th": "background-color: #f6f8fa; font-weight: bold;",
+    }
+    border = "1px solid #d1d9e0"
+    rules = []
+    for kind, style in kinds.items():
+        for first in ("", "F"):
+            for top in ("", "T"):
+                css = (
+                    "display: inline-block; font-family: monospace; "
+                    "font-size: 0.9rem; padding: 0.4rem 0.8rem; "
+                    "border-right: {b}; border-bottom: {b}; ".format(b=border)
+                    + style
+                )
+                if first:
+                    css += " border-left: {};".format(border)
+                if top:
+                    css += " border-top: {};".format(border)
+                rules.append(".{}{}{} {{ {} }}".format(kind, first, top, css))
+    return "\n".join(rules) + "\n"
+
+
+CSS = CSS.replace("{table_css}", _table_css())
 
 _INLINE_TAGS = {
     "a", "b", "strong", "i", "em", "u", "span", "big", "small", "tt", "code",
@@ -227,8 +256,17 @@ def _task_items(html_text):
 # --------------------------------------------------------------------------
 
 class _Table:
+    """Collects a <table> and renders it with inline-block cells.
+
+    minihtml has no <table> nor `width`, so every column is padded to the
+    same number of characters and cells use a monospace font to line up.
+    Each cell keeps its inline markup (links, bold, code...).
+    """
+
+    _INLINE = {"b": "b", "strong": "b", "i": "i", "em": "i", "code": "code"}
+
     def __init__(self):
-        self.rows = []  # list of (is_header, [cells])
+        self.rows = []  # list of (is_header, [cells]); a cell is a token list
         self.aligns = []
         self.cell = None
         self.cell_align = None
@@ -244,18 +282,48 @@ class _Table:
         self.cell = []
         self.cell_align = align
 
+    def text(self, data):
+        if self.cell is not None:
+            self.cell.append(("text", data))
+
+    def markup(self, html_text):
+        if self.cell is not None:
+            self.cell.append(("tag", html_text))
+
     def end_cell(self):
         if self.cell is None:
             return
-        text = " ".join("".join(self.cell).split())
+        tokens = []
+        for kind, value in self.cell:
+            if kind == "text":
+                value = re.sub(r"\s+", " ", value)
+            tokens.append([kind, value])
+        texts = [t for t in tokens if t[0] == "text"]
+        if texts:
+            texts[0][1] = texts[0][1].lstrip()
+            texts[-1][1] = texts[-1][1].rstrip()
         cells = self.rows[-1][1]
-        cells.append(text)
+        cells.append(tokens)
         idx = len(cells) - 1
         while len(self.aligns) <= idx:
             self.aligns.append(None)
         if self.cell_align and not self.aligns[idx]:
             self.aligns[idx] = self.cell_align
         self.cell = None
+
+    @staticmethod
+    def _length(tokens):
+        return sum(len(v) for k, v in tokens if k == "text")
+
+    @staticmethod
+    def _html(tokens):
+        out = []
+        for kind, value in tokens:
+            if kind == "text":
+                out.append(html.escape(value, quote=False).replace(" ", "&nbsp;"))
+            else:
+                out.append(value)
+        return "".join(out)
 
     def render(self):
         rows = [r for r in self.rows if r[1]]
@@ -265,35 +333,35 @@ class _Table:
         widths = [0] * ncols
         for _, cells in rows:
             for i, c in enumerate(cells):
-                widths[i] = max(widths[i], len(c))
+                widths[i] = max(widths[i], self._length(c))
+        widths = [max(w, 1) for w in widths]  # empty columns keep a height
 
-        def border(left, mid, right):
-            return left + mid.join("─" * (w + 2) for w in widths) + right
-
-        def fmt(cells, header):
-            parts = []
+        out = ['<div class="tbl">']
+        body_index = 0
+        for r, (header, cells) in enumerate(rows):
+            if header:
+                kind = "th"
+            else:
+                kind = "tdalt" if body_index % 2 else "td"
+                body_index += 1
+            out.append('<div class="tr">')
             for i in range(ncols):
-                c = cells[i] if i < len(cells) else ""
-                w = widths[i]
+                tokens = cells[i] if i < len(cells) else []
+                pad = widths[i] - self._length(tokens)
                 align = self.aligns[i] if i < len(self.aligns) else None
                 if align == "right":
-                    c = c.rjust(w)
+                    left, right = pad, 0
                 elif align == "center":
-                    c = c.center(w)
+                    left, right = pad // 2, pad - pad // 2
                 else:
-                    c = c.ljust(w)
-                c = mono(c)
-                parts.append("<b>{}</b>".format(c) if header else c)
-            sep = "&nbsp;│&nbsp;"
-            return "│&nbsp;" + sep.join(parts) + "&nbsp;│"
-
-        lines = [mono(border("┌", "┬", "┐"))]
-        for i, (header, cells) in enumerate(rows):
-            lines.append(fmt(cells, header))
-            if header and i + 1 < len(rows):
-                lines.append(mono(border("├", "┼", "┤")))
-        lines.append(mono(border("└", "┴", "┘")))
-        return '<div class="code table">{}</div>'.format("<br>".join(lines))
+                    left, right = 0, pad
+                content = "&nbsp;" * left + self._html(tokens) + "&nbsp;" * right
+                # one class per cell: minihtml may not handle several
+                cls = kind + ("F" if i == 0 else "") + ("T" if r == 0 else "")
+                out.append('<span class="{}">{}</span>'.format(cls, content))
+            out.append("</div>")
+        out.append("</div>")
+        return "".join(out)
 
 
 def _cell_align(attrs):
@@ -356,8 +424,16 @@ class _Rewriter(HTMLParser):
                 self.table.start_row()
             elif tag in ("td", "th"):
                 self.table.start_cell(tag == "th", _cell_align(attrs))
-            elif tag == "br" and self.table.cell is not None:
-                self.table.cell.append(" ")
+            elif tag == "br":
+                self.table.text(" ")
+            elif tag == "img":
+                self.table.text(attrs.get("alt") or "imagen")
+            elif tag == "a" and attrs.get("href"):
+                self.table.markup('<a href="{}">'.format(
+                    html.escape(self.link(attrs["href"]))))
+            elif tag in _Table._INLINE:
+                t = _Table._INLINE[tag]
+                self.table.markup('<code class="cell">' if t == "code" else "<{}>".format(t))
             return
 
         if self.pre is not None:
@@ -432,6 +508,10 @@ class _Rewriter(HTMLParser):
         if self.table is not None:
             if tag in ("td", "th"):
                 self.table.end_cell()
+            elif tag == "a":
+                self.table.markup("</a>")
+            elif tag in _Table._INLINE:
+                self.table.markup("</{}>".format(_Table._INLINE[tag]))
             elif tag == "table":
                 self.table_depth -= 1
                 if self.table_depth == 0:
@@ -466,8 +546,7 @@ class _Rewriter(HTMLParser):
 
     def handle_data(self, data):
         if self.table is not None:
-            if self.table.cell is not None:
-                self.table.cell.append(data)
+            self.table.text(data)
             return
         if self.pre is not None:
             self.pre["text"].append(data)

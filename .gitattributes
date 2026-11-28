@@ -1,0 +1,7 @@
+# Ficheros que no van dentro del .sublime-package (git archive)
+.gitattributes export-ignore
+.gitignore export-ignore
+install.sh export-ignore
+release.sh export-ignore
+objetivo.md export-ignore
+README.md export-ignore
