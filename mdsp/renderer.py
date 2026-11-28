@@ -27,8 +27,15 @@ except ImportError:  # pragma: no cover - pygments is optional
 NAVIGATE_COMMAND = "markdown_split_preview_navigate"
 
 CSS = """
-html { background-color: #ffffff; }
+html {
+    --background: #ffffff;
+    background-color: #ffffff;
+    margin: 0;
+    padding: 0;
+}
 body {
+    background-color: #ffffff;
+    margin: 0;
     font-family: system;
     font-size: 1rem;
     line-height: 1.5;
@@ -66,8 +73,8 @@ code {
     margin: 0 0 1rem 0;
     line-height: 1.45;
 }
-.tbl { margin: 0 0 1rem 0; }
-.tr { white-space: nowrap; }
+.tbl { margin: 0; padding: 0; }
+.spacer { font-size: 0.9rem; }
 {table_css}.cell { padding: 0; background-color: #eff1f3; }
 .blockquote {
     color: #59636e;
@@ -81,29 +88,25 @@ code {
 img { margin: 0 0 0.5rem 0; }
 """
 
+CELL_PAD = 0.7  # rem above and below the text of a table cell
+
+
 def _table_css():
-    kinds = {
-        "td": "background-color: #ffffff;",
-        "tdalt": "background-color: #f6f8fa;",
-        "th": "background-color: #f6f8fa; font-weight: bold;",
-    }
-    border = "1px solid #d1d9e0"
-    rules = []
-    for kind, style in kinds.items():
-        for first in ("", "F"):
-            for top in ("", "T"):
-                css = (
-                    "display: inline-block; font-family: monospace; "
-                    "font-size: 0.9rem; padding: 0.4rem 0.8rem; "
-                    "border-right: {b}; border-bottom: {b}; ".format(b=border)
-                    + style
-                )
-                if first:
-                    css += " border-left: {};".format(border)
-                if top:
-                    css += " border-top: {};".format(border)
-                rules.append(".{}{}{} {{ {} }}".format(kind, first, top, css))
-    return "\n".join(rules) + "\n"
+    # Tested in an HtmlSheet: only the full `border` shorthand is drawn
+    # reliably (per-side borders and margins are not). The vertical padding
+    # of an inline-block is drawn below the line but not added to the row
+    # height, so each row reserves that space itself with padding-bottom;
+    # the 1px overlap makes the borders of adjacent rows coincide.
+    css = (
+        "display: inline-block; font-family: monospace; font-size: 0.9rem; "
+        "padding-top: {p}rem; padding-bottom: {p}rem; "
+        "padding-left: 0.9rem; padding-right: 0.9rem; "
+        "border: 1px solid #d1d9e0; background-color: #ffffff; "
+    ).format(p=CELL_PAD)
+    return (
+        ".tr {{ white-space: nowrap; padding-bottom: {pad}rem; }}\n"
+        ".td {{ {css} }}\n.th {{ {css} font-weight: bold; }}\n"
+    ).format(pad=2 * CELL_PAD, css=css)
 
 
 CSS = CSS.replace("{table_css}", _table_css())
@@ -336,14 +339,12 @@ class _Table:
                 widths[i] = max(widths[i], self._length(c))
         widths = [max(w, 1) for w in widths]  # empty columns keep a height
 
-        out = ['<div class="tbl">']
-        body_index = 0
+        # minihtml ignores the margins/padding around the table, so the space
+        # before and after it is an empty line of text
+        spacer = '<div class="spacer">&nbsp;</div>'
+        out = [spacer, '<div class="tbl">']
         for r, (header, cells) in enumerate(rows):
-            if header:
-                kind = "th"
-            else:
-                kind = "tdalt" if body_index % 2 else "td"
-                body_index += 1
+            kind = "th" if header else "td"
             out.append('<div class="tr">')
             for i in range(ncols):
                 tokens = cells[i] if i < len(cells) else []
@@ -356,11 +357,10 @@ class _Table:
                 else:
                     left, right = 0, pad
                 content = "&nbsp;" * left + self._html(tokens) + "&nbsp;" * right
-                # one class per cell: minihtml may not handle several
-                cls = kind + ("F" if i == 0 else "") + ("T" if r == 0 else "")
-                out.append('<span class="{}">{}</span>'.format(cls, content))
+                out.append('<div class="{}">{}</div>'.format(kind, content))
             out.append("</div>")
         out.append("</div>")
+        out.append(spacer)
         return "".join(out)
 
 

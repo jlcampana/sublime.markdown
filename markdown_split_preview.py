@@ -1,9 +1,15 @@
 import os
+import sys
 import webbrowser
 from urllib.parse import unquote, urlsplit
 
 import sublime
 import sublime_plugin
+
+# Sublime reloads this file when it changes, but not its submodules: drop
+# them so a reload also picks up changes in mdsp/.
+for _name in [m for m in sys.modules if m.startswith(__package__ + ".mdsp")]:
+    del sys.modules[_name]
 
 try:
     from .mdsp import renderer
