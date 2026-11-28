@@ -1,0 +1,3 @@
+# Objetivo
+
+Una extensión para Sublime Text para previsualizar Markdown. Si estoy en un fichero .md, abajo, donde sale Tab Size, el tipo de fichero, etc, que aparezca un texto que diga Preview. Si le clico, la ventana se splitea y a la derecha puedo ver la previsualización de cómo se vería ese fichero de markdown en github. Si cambio a otro fichero de markdown y el previsualizador está abierto, debe mostrar la previsualizacion de ese nuevo fichero. Además, debe permitir navegar entre los enlaces de markdown: si clico en un enlace en la previsualización, el fichero "seleccionado" de la izquierda debe cambiar

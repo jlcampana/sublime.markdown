@@ -1,0 +1,4 @@
+{
+    // Muestra el botón "▶ Preview" a la derecha de la primera línea de los ficheros Markdown
+    "show_button": true
+}
